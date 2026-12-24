@@ -6,7 +6,7 @@ const PIPE_OD = {'12 in': .336, '6 in': .168, '2 in': .063, '1.5 in': .048};
 const STEEL = 7850;
 // Starting sizes. They are placeholders, not vendor data. weight null = not known; 'pipe' = worked out from the steel volume.
 const CATALOG = {
-  pipe: {name: 'Pipe piece', class: 'Pipe', added: true, any: {weight: 'pipe'}},
+  pipe: {name: 'Pup piece', class: 'Pipe', added: true, any: {weight: 'pipe'}},
   elbow: {name: 'Elbow', class: 'Elbow', added: true, any: {weight: 'pipe'}, '12 in': {length: .6}, '6 in': {length: .3}, '2 in': {length: .1}},
   bend: {name: 'Bend', class: 'InductionBend', added: true, any: {weight: 'pipe', radius: 3}},
   anchor_forge: {name: 'Anchor forge', class: 'AnchorForge', added: true, any: {length: 1, weight: 1000}},
@@ -31,6 +31,9 @@ const need = (ok, text) => { if (!ok) throw new Error(text); };
 
 function heading(v, what) { need(DIR[v], `${what}: "${v}" is not a direction. Use ${Object.keys(DIR).join(', ')}.`); return DIR[v]; }
 
+// Only pup pieces with a length of their own can be removed. The neighbours are then joined directly.
+const canRemove = q => q.type === 'pipe' && !q.fit && !q.to_centreline, WHY_KEEP = 'Only pup pieces can be removed, and not one whose length the tool sets to close a line.';
+
 function check(model) {
   need(model && model.format === 'sskm-piping-model', 'This is not a piping model file. The first line should be "format: sskm-piping-model".');
   need(model.version === 1, 'This piping model file has a different version.');
@@ -43,6 +46,7 @@ function check(model) {
     for (const q of l.parts) {
       once(q.id); need(Object.hasOwn(CATALOG, q.type), `${q.id}: part type "${q.type}" is not known.`);
       for (const k of ['length', 'od', 'wt', 'weight']) if (q[k] !== undefined && q[k] !== null) need(typeof q[k] === 'number' && isFinite(q[k]) && (k === 'weight' ? q[k] >= 0 : q[k] > 0), `${q.id}: ${k} must be a positive number.`);
+      if (q.removed !== undefined) { need(typeof q.removed === 'boolean', `${q.id}: removed must be true or false.`); need(!q.removed || canRemove(q), `${q.id} cannot be removed. ${WHY_KEEP}`); }
       if (q.instrument) once(q.instrument.id);
     }
   }
@@ -69,9 +73,10 @@ const steel = (od, wt, l) => Math.PI * (od - wt) * wt * l * STEEL;
 function layLine(line, start, d0, fits, min) {
   let p = start, d = d0, k = 0; const out = [], fitDirs = [], ports = {};
   line.parts.forEach((q, i) => {
+    if (q.removed) return;
     const s = sizes(q, line.size, i === 0, q.fit || q.to_centreline ? 0 : min), o = {id: q.id, line: line.id, type: q.type, name: CATALOG[q.type].name, size: line.size, added: !!CATALOG[q.type].added, source: q, s, a: p, dir: d, cyl: []};
     if (q.fit) { fitDirs.push(d); s.length = fits ? Math.max(fits[k], .001) : 0; k++; }
-    if (q.to_centreline) { const next = line.parts[i + 1], leg = next && next.type === 'elbow' ? sizes(next, line.size, false).length / 2 : 0; s.length = Math.max(-p[1] * d[1] - leg, .001); }
+    if (q.to_centreline) { const next = line.parts.slice(i + 1).find(x => !x.removed), leg = next && next.type === 'elbow' ? sizes(next, line.size, false).length / 2 : 0; s.length = Math.max(-p[1] * d[1] - leg, .001); }
     const L = s.length;
     if (q.type === 'elbow' || q.type === 'bend') {
       const t = heading(q.turn, q.id); need(Math.abs(dot(t, d)) < .001, `${q.id}: the turn must be at 90 degrees to the pipe before it.`);
@@ -155,7 +160,7 @@ function layout(model, quick) {
 function gaps(parts, model) {
   const at = new Map(parts.map((o, i) => [o.id, i])), near = parts.map(() => new Set()), join = (a, b) => { if (a !== undefined && b !== undefined) { near[a].add(b); near[b].add(a); } };
   for (const l of model.lines) {
-    const ids = l.parts.map(q => at.get(q.id)); ids.forEach((v, i) => i && join(ids[i - 1], v)); l.parts.forEach(q => q.instrument && join(at.get(q.id), at.get(q.instrument.id)));
+    const ids = l.parts.map(q => at.get(q.id)).filter(v => v !== undefined); ids.forEach((v, i) => i && join(ids[i - 1], v)); l.parts.forEach(q => q.instrument && join(at.get(q.id), at.get(q.instrument.id)));
     if (l.from) join(at.get(l.from.split('/')[0]), ids[0]); if (l.to) join(at.get(l.to.split('/')[0]), ids[ids.length - 1]);
   }
   const within = i => { let s = new Set([i]); for (let n = 0; n < 3; n++) for (const v of [...s]) near[v].forEach(w => s.add(w)); return s; };
@@ -187,7 +192,7 @@ function tables(model, made = layout(model)) {
   let n = 0; for (const l of [header, ...model.lines.filter(x => x !== header)]) {
     const head = l === header, sheet = head ? 'Input_Header' : 'Input_Branch' + ++n, f = (l.from || '').split('/')[0], parent = head ? '' : model.lines.find(x => x.parts.some(q => q.id === f)).id;
     reg.push([l.id, head ? 'Header' : 'Branch', sheet, parent, f, head ? '' : 'BRANCH_OUTLET', 'True']);
-    out[sheet] = [head ? HEAD : BRANCH, ...l.parts.map((q, i) => row(q, i, head, l)).filter(Boolean)];
+    out[sheet] = [head ? HEAD : BRANCH, ...l.parts.filter(q => by.has(q.id)).map((q, i) => row(q, i, head, l)).filter(Boolean)];
   }
   return {LineRegister: reg, ...out};
 }
@@ -227,6 +232,7 @@ function buildParts(model, line, pick) {
   const id = type => { let v; do v = pre[type] + String(++count[type]).padStart(2, '0'); while (taken.has(v)); taken.add(v); return v; };
   const out = [], pipe = extra => out.push({id: id('pipe'), type: 'pipe', ...extra}), elbow = turn => out.push({id: id('elbow'), type: 'elbow', turn});
   const way = v => v === 'along' ? pick.along : v === 'side' ? pick.side : v === 'centre' ? OPPOSITE[pick.side] : v;
+  const cut = new Set(old.map((q, i) => q.removed && i && old[i + 1] ? old[i - 1].id + '|' + old[i + 1].id : '')); // removed between the same two parts: stays removed
   const min = model.minimum_pipe_length || 0, pod = PIPE_OD[line.size], leg = CATALOG.elbow[line.size].length / 2, long = {length: .5};
   if (b.end[0] === 'centre') { // the first pipe must be long enough for the pipe that comes back to the centreline
     const outlet = OUTLET[findTee(model, line).line.size][line.size][0], back = Math.max(min, 1.2 * pod); long.length = Math.max(.5, min, Math.ceil(((back + 2 * leg) * Math.SQRT2 - outlet - leg) * 100) / 100);
@@ -235,6 +241,7 @@ function buildParts(model, line, pick) {
   keep.slice(0, -1).forEach(q => { pipe({}); out.push(q); });
   b.end.forEach(v => { pipe(v === 'up' && b.end[0] === 'centre' ? {to_centreline: true} : {}); elbow(way(v)); });
   pipe(b.end.includes('up') ? {length: .5} : {}); out.push(keep[keep.length - 1]);
+  out.forEach((q, i) => { if (canRemove(q) && i && out[i + 1] && cut.has(out[i - 1].id + '|' + out[i + 1].id) && !['pipe', 'elbow'].includes(out[i - 1].type) && !['pipe', 'elbow'].includes(out[i + 1].type)) q.removed = true; });
   return {parts: out, roll: b.roll ? (pick.side === 'starboard' ? b.roll : -b.roll) : 0, run: b.turn ? way(b.turn) : pick.side};
 }
 
@@ -253,6 +260,7 @@ function changeLayout(model, lineId, pick) {
   const bar = layoutBar(m, line); need(!bar, `${lineId}: ${bar}`);
   const before = new Map(layout(model, true).parts.map(o => [o.id, o])), old = findLayout(m, line) || {side: 'starboard', along: 'forward'}, r = buildParts(m, line, pick), tee = findTee(m, line).part;
   const name = v => Object.keys(DIR).find(k => dot(DIR[k], v) > .999), level = v => Math.abs(v[2]) < .001;
+  if (old.id === pick.id && line.parts.length === r.parts.length) line.parts.forEach((q, i) => { if (q.removed && canRemove(r.parts[i])) r.parts[i].removed = true; });
   tee.roll = r.roll; line.parts = r.parts; line.layout = {id: pick.id, side: pick.side, along: pick.along};
   const turnWith = (teeId, map, seen = new Set()) => m.lines.filter(l => (l.from || '').split('/')[0] === teeId && !seen.has(l.id)).forEach(l => { seen.add(l.id); for (const q of l.parts) { for (const k of ['turn', 'outlet', 'across']) if (q[k]) q[k] = map(q[k]); if (q.type === 'tee' || q.type === 'barred_tee') turnWith(q.id, map, seen); } });
   const runs = v => ['port', 'starboard'].includes(v);
@@ -281,6 +289,13 @@ function layoutChoices(model, lineId) {
   return out;
 }
 
+// Removes pup pieces, or puts them back.
+function setRemoved(model, ids, removed) {
+  const m = copy(model), want = new Set(ids);
+  for (const l of m.lines) for (const q of l.parts) if (want.has(q.id)) { if (!removed) delete q.removed; else { need(canRemove(q), `${q.id} cannot be removed. ${WHY_KEEP}`); q.removed = true; } }
+  return check(m);
+}
+
 // Sets the minimum pipe length, and lays out again the branches whose first pipe depends on it.
 function setMinimum(model, value) {
   let m = copy(model); if (value) m.minimum_pipe_length = value; else delete m.minimum_pipe_length; check(m);
@@ -294,6 +309,6 @@ const EXAMPLE = {format: 'sskm-piping-model', version: 1, name: 'Example', note:
   {id: 'BRANCH-6IN', size: '6 in', from: 'TEE-1', parts: [{id: 'PIPE-A1', type: 'pipe', length: .5}, {id: 'ELBOW-A1', type: 'elbow', turn: 'backward'}, {id: 'PIPE-A2', type: 'pipe'}, {id: 'VALVE-A1', type: 'gate_valve'}, {id: 'PIPE-A3', type: 'pipe'}, {id: 'ELBOW-A2', type: 'elbow', turn: 'up'}, {id: 'PIPE-A4', type: 'pipe', length: .5}, {id: 'CONNECTOR-A', type: 'vertical_connector'}]},
   {id: 'BRANCH-2IN', size: '2 in', from: 'TEE-2', parts: [{id: 'PIPE-B1', type: 'pipe', length: .5}, {id: 'ELBOW-B1', type: 'elbow', turn: 'port'}, {id: 'PIPE-B2', type: 'pipe'}, {id: 'VALVE-B1', type: 'gate_valve'}, {id: 'PIPE-B3', type: 'pipe'}, {id: 'CONNECTOR-B', type: 'mqc'}]}]};
 
-const api = {layout, tables, BRANCH_LAYOUTS, layoutBar, findLayout, changeLayout, layoutChoices, setMinimum, check, sizes, roll, CATALOG, PIPE_OD, OUTLET, EXAMPLE, DIR};
+const api = {layout, tables, BRANCH_LAYOUTS, layoutBar, findLayout, changeLayout, layoutChoices, setMinimum, setRemoved, canRemove, check, sizes, roll, CATALOG, PIPE_OD, OUTLET, EXAMPLE, DIR};
 if (typeof module !== 'undefined') module.exports = api; else root.sskmPiping = api;
 })(this);
