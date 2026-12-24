@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>PLET and ILT viewer</title>
+<meta name="claude:search" content="A parametric 3D viewer for subsea pipeline structures. The user picks a PLET or an ILT, changes dimensions with sliders, and sees simple shapes for the mudmat, piping module, yoke, pipe and connector hubs, with interface points and local axes. It lists coordinates and geometry checks and copies the model as text. Yellow structure on a deep green sea-coloured field.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b2324);--ink:light-dark(#10282a,#e9f2f0);--soft:light-dark(#526a6b,#9dbab8);--line:light-dark(#cfdcda,#24494a);--field:light-dark(#f1f5f3,#123435);--on:light-dark(#0c4a4b,#ffc52e);--onink:light-dark(#fff,#10282a);--bad:light-dark(#b3261e,#ff9a8a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1{font-size:26px;line-height:1.1;font-weight:600;margin:0}h2{font-size:19px;font-weight:600;margin:0 0 8px}p{margin:0}
+button,select,input{font:inherit;color:inherit}
+button,select{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer}
+:focus-visible{outline:3px solid #ff6a3d;outline-offset:2px}
+[aria-pressed=true]{background:var(--on);color:var(--onink);border-color:var(--on)}
+.pad{padding:16px max(16px,3vw)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+.seg{display:flex}.seg button{border-radius:0;font-weight:600;min-width:84px}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
+header p{color:var(--soft);font-size:15px}
+</style>
+<header class="pad"><div><h1>PLET and ILT viewer</h1><p>Simple shapes, in metres. Starting values are made up.</p></div>
+<div class="seg" role="group" aria-label="Structure"><button id="t-PLET">PLET</button><button id="t-ILT">ILT</button></div></header>
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;align-items:start}
+#stage{position:sticky;top:0;height:min(78vh,760px);background:#0d4b4c;touch-action:none;overflow:hidden;cursor:grab}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#stage .bar{position:absolute;left:12px;right:12px;display:flex;flex-wrap:wrap;gap:6px;z-index:2;pointer-events:none}
+#stage .bar button{pointer-events:auto;background:#083435;color:#fff;border-color:#3b7475;font-size:15px}
+#stage .bar [aria-pressed=true]{background:#ffc52e;color:#10282a;border-color:#ffc52e}
+#stage .top{top:12px}#stage .bot{bottom:12px}
+#fail{position:absolute;inset:40% 16px auto;color:#fff;text-align:center}
+#form{border-left:1px solid var(--line)}
+details{border-bottom:1px solid var(--line)}summary{min-height:48px;display:flex;align-items:center;padding:0 16px;font-weight:600;cursor:pointer;list-style:none}
+summary::after{content:"+";margin-left:auto;font-size:22px;font-weight:400}details[open] summary::after{content:"–"}summary::-webkit-details-marker{display:none}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:0 12px;padding:4px 16px 8px;align-items:center}
+.row label{grid-column:1/-1;font-size:15px}.row input[type=range]{width:100%;height:36px;accent-color:var(--on);margin:0}
+.row input[type=number]{width:88px;height:44px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--field);text-align:right}
+.row select{grid-column:1/-1;width:100%}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}#stage{height:54vh;min-height:340px;z-index:3}#form{border:0}}
+</style>
+<main>
+<section id="stage" aria-label="3D view. Drag to turn, pinch or scroll to zoom."><canvas id="gl"></canvas><canvas id="ov"></canvas>
+<div class="bar top" id="views"></div><div class="bar bot" id="shows"></div><p id="fail" hidden>This browser cannot show 3D graphics.</p></section>
+<form id="form" autocomplete="off"></form></main>
+<style>
+.low{display:grid;grid-template-columns:minmax(0,1fr) 380px;border-top:1px solid var(--line)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px 8px 0;border-bottom:1px solid var(--line);text-align:right;font-weight:400}th{color:var(--soft);font-size:15px}
+th:first-child,td:first-child{text-align:left}td small{display:block;color:var(--soft);font-size:13px;overflow-wrap:anywhere}
+#checks{margin:0 0 20px;padding:0;list-style:none}#checks li{padding:8px 0;border-bottom:1px solid var(--line)}#checks .bad{color:var(--bad);font-weight:500}
+.acts{display:flex;flex-wrap:wrap;gap:8px}#msg{color:var(--soft);margin-top:8px;min-height:24px}
+#file{width:100%;height:150px;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--field);color:inherit;font:13px/1.45 ui-monospace,monospace}
+@media(max-width:860px){.low{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="low"><section class="pad"><h2>Interface points</h2><div class="scroll"><table><thead><tr><th>Point</th><th>X</th><th>Y</th><th>Z</th></tr></thead><tbody id="pts"></tbody></table></div>
+<p style="color:var(--soft);font-size:15px;margin-top:10px">Origin: centre of the mudmat underside. X runs along the pipeline, Z is up. At each point, local x (red) is the main axis of the joint.</p></section>
+<section class="pad"><h2>Geometry checks</h2><ul id="checks"></ul><h2>Project file</h2><p style="font-size:15px;margin-bottom:10px">Copy this text to keep the model. Paste a copied file and press Load to bring it back.</p>
+<div class="acts"><button id="copy" type="button">Copy</button><button id="load" type="button">Load</button><button id="reset" type="button">Reset to example</button></div>
+<p id="msg" role="status"></p><textarea id="file" aria-label="Project file" spellcheck="false"></textarea></section></div>
+<script src="geometry.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),KEY='sskm-viewer-1',D=Math.PI/180;
+const{G,P,def,build}=sskmGeometry,hidden=(t,k)=>sskmGeometry.hidden(t,k,S);
+let S={type:'PLET',PLET:def('PLET'),ILT:def('ILT')},M,cam,show={Labels:1,Axes:1,Module:1};
+const r3=v=>Math.round(v*1000)/1000+0;
+const file=()=>JSON.stringify({format:'sskm-geometry-preview',version:1,note:'Made-up example values unless changed',asset_class:S.type==='ILT'?'InlineTeeStructure':'PLET',unit:'m',vertical_axis:'Z up',parameters:Object.fromEntries(Object.entries(S[S.type]).filter(([k])=>!hidden(S.type,k))),
+ items:M.items.map(({c,rad,axes,path,position,...o})=>({...o,position:position.map(r3),...(path?{path:path.map(q=>q.map(r3))}:{}),...(axes?{axes:axes.map(q=>q.map(r3))}:{})})),interface_points:M.points.map(q=>({...q,position:q.position.map(r3)}))},null,1);
+// ---- 3D view
+const gc=$('gl'),oc=$('ov'),gl=gc.getContext('webgl',{antialias:true}),o2=oc.getContext('2d');
+const X=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],sub=(a,b)=>a.map((v,i)=>v-b[i]),nrm=a=>{const l=Math.hypot(...a)||1;return a.map(v=>v/l)};
+const col={mat:[.86,.63,.08],mod:[1,.82,.25],yoke:[1,.72,.1],pipe:[.78,.83,.84],hub:[1,.42,.24]};
+let pr,U,buf,scene=[];
+if(gl){const sh=(t,s)=>{const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);return h};pr=gl.createProgram();
+ gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec3 p,n;uniform vec3 r,u,d,c;uniform vec3 s;varying vec3 N;void main(){vec3 q=p-c;N=n;gl_Position=vec4(dot(q,r)*s.x,dot(q,u)*s.y,-dot(q,d)*s.z,1.);}'));
+ gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision highp float;varying vec3 N;uniform vec4 k;uniform vec3 d;void main(){float l=length(N)<.5?1.:.5+.3*max(dot(normalize(N),normalize(vec3(-.4,-.6,.9))),0.)+.25*abs(dot(normalize(N),d));gl_FragColor=vec4(k.rgb*l*k.a,k.a);}'));
+ gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error('3D view: '+gl.getProgramInfoLog(pr));gl.useProgram(pr);U=Object.fromEntries('r u d c s k'.split(' ').map(n=>[n,gl.getUniformLocation(pr,n)]));buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+ [['p',0],['n',12]].forEach(([n,o])=>{const a=gl.getAttribLocation(pr,n);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,o)});gl.enable(gl.DEPTH_TEST);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}else $('fail').hidden=false;
+function box(c,A,d){const f=[],e=[],co=(x,y,z)=>c.map((v,i)=>v+A[0][i]*x*d[0]/2+A[1][i]*y*d[1]/2+A[2][i]*z*d[2]/2);
+ for(let a=0;a<3;a++)for(const s of[1,-1]){const n=A[a].map(v=>v*s),g=(i,j)=>{const q=[0,0,0];q[a]=s;q[(a+1)%3]=i;q[(a+2)%3]=j;return co(...q)},w=[g(-1,-1),g(1,-1),g(1,1),g(-1,1)];
+  for(const i of[0,1,2,0,2,3])f.push(...w[i],...n);if(s>0||1)for(let i=0;i<4;i++)e.push(...w[i],0,0,0,...w[(i+1)%4],0,0,0)}return{f,e}}
+function tube(P,r){const f=[],N=28,R=P.map((q,i)=>{const t=nrm(sub(P[Math.min(i+1,P.length-1)],P[Math.max(i-1,0)])),a=[0,1,0],b=X(t,a);return Array.from({length:N+1},(_,k)=>{const w=k/N*2*Math.PI,n=a.map((v,j)=>v*Math.cos(w)+b[j]*Math.sin(w));return[q.map((v,j)=>v+n[j]*r),n]})});
+ for(let i=0;i<R.length-1;i++)for(let k=0;k<N;k++)for(const[a,b]of[[i,k],[i+1,k],[i+1,k+1],[i,k],[i+1,k+1],[i,k+1]])f.push(...R[a][b][0],...R[a][b][1]);
+ for(const[i,s]of[[0,-1],[P.length-1,1]]){const t=nrm(sub(P[Math.min(i+1,P.length-1)],P[Math.max(i-1,0)])).map(v=>v*s);for(let k=0;k<N;k++)f.push(...P[i],...t,...R[i][k][0],...t,...R[i][k+1][0],...t)}return{f,e:[]}}
+const E3=[[1,0,0],[0,1,0],[0,0,1]];
+function mesh(){scene=M.items.map(i=>({c:i.c,...(i.shape==='Box'?box(i.position,i.axes||E3,[i.dimensions.length,i.dimensions.width,i.dimensions.height]):tube(i.path,i.rad))}));
+ const g=[],s=12;for(let i=-s;i<=s;i+=2)g.push(i,-s,0,0,0,0,i,s,0,0,0,0,-s,i,0,0,0,0,s,i,0,0,0,0);scene.push({c:'grid',f:[],e:g})}
+const bounds=()=>{const a=[1e9,1e9,1e9],b=[-1e9,-1e9,-1e9];for(const s of scene)if(s.c!=='grid')for(let i=0;i<s.f.length;i+=6)for(let k=0;k<3;k++){a[k]=Math.min(a[k],s.f[i+k]);b[k]=Math.max(b[k],s.f[i+k])}return[a,b]};
+const axes=()=>{const a=cam.a*D,e=cam.e*D,d=[Math.cos(e)*Math.cos(a),Math.cos(e)*Math.sin(a),Math.sin(e)],r=[-Math.sin(a),Math.cos(a),0];return{d,r,u:X(d,r)}};
+const views={'3D':[-125,24],Plan:[-90,90],Side:[-90,0],End:[0,0]};
+function fit(){const[a,b]=bounds(),{r,u}=axes(),c=a.map((v,i)=>(v+b[i])/2),w=gc.clientWidth,h=gc.clientHeight;let x=0,y=0;for(let i=0;i<8;i++){const q=[i&1?a[0]:b[0],i&2?a[1]:b[1],i&4?a[2]:b[2]].map((v,k)=>v-c[k]);x=Math.max(x,Math.abs(dot(q,r)));y=Math.max(y,Math.abs(dot(q,u)))}cam.c=c;cam.z=Math.min((w-60)/2/x,(h-150)/2/y)}
+let pend=0;const draw=()=>{if(!pend)pend=requestAnimationFrame(()=>{pend=0;paint()})};
+function paint(){const w=gc.clientWidth,h=gc.clientHeight,q=Math.min(devicePixelRatio||1,2);if(!w||!cam)return;for(const c of[gc,oc])if(c.width!==Math.round(w*q)||c.height!==Math.round(h*q)){c.width=Math.round(w*q);c.height=Math.round(h*q)}
+ const{d,r,u}=axes();
+ if(gl){gl.viewport(0,0,gc.width,gc.height);gl.depthMask(true);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniform3fv(U.r,r);gl.uniform3fv(U.u,u);gl.uniform3fv(U.d,d);gl.uniform3fv(U.c,cam.c);gl.uniform3f(U.s,2*cam.z/w,2*cam.z/h,.01);
+  const go=(a,m,k)=>{if(!a.length)return;gl.uniform4fv(U.k,k);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(a),gl.DYNAMIC_DRAW);gl.drawArrays(m,0,a.length/6)};
+  gl.disable(gl.BLEND);for(const s of scene)if(s.c!=='mod'&&s.c!=='grid'){go(s.f,gl.TRIANGLES,[...col[s.c],1])}
+  gl.enable(gl.BLEND);gl.depthMask(false);for(const s of scene){if(s.c==='grid')go(s.e,gl.LINES,[.6,.85,.82,.28]);else if(s.c==='mod'){if(show.Module){go(s.f,gl.TRIANGLES,[...col.mod,.16]);go(s.e,gl.LINES,[...col.mod,.95])}}else go(s.e,gl.LINES,[.15,.1,0,.55])}}
+ o2.setTransform(q,0,0,q,0,0);o2.clearRect(0,0,w,h);const pj=v=>{const t=sub(v,cam.c);return[w/2+dot(t,r)*cam.z,h/2-dot(t,u)*cam.z]},used=[];o2.font='500 14px Barlow,system-ui,sans-serif';o2.lineCap='round';
+ const arrow=(a,b,c,wd)=>{o2.strokeStyle=c;o2.lineWidth=wd;o2.beginPath();o2.moveTo(...a);o2.lineTo(...b);o2.stroke()},AC=['#ff5a4d','#7be08a','#6fc3ff'];
+ for(const p of M.points){const a=pj(p.position);if(show.Axes)p.axes.forEach((v,i)=>arrow(a,pj(p.position.map((c,k)=>c+v[k]*34/cam.z)),AC[i],2.5));o2.fillStyle='#fff';o2.beginPath();o2.arc(...a,4,0,7);o2.fill();o2.lineWidth=1.5;o2.strokeStyle='#0d2b2c';o2.stroke()}
+ if(show.Labels)for(const p of M.points){const a=pj(p.position),n=o2.measureText(p.name).width;let x,y,ok;for(let k=0;k<20&&!ok;k++){const s=10+Math.floor(k/4)*18;x=k%2?a[0]-n-10:a[0]+10;y=a[1]+(k%4<2?-s:s+8);ok=x>6&&x+n<w-6&&y>74&&y<h-66&&!used.some(b=>x<b[0]+b[2]+6&&x+n+6>b[0]&&Math.abs(y-b[1])<18)&&!M.points.some(o=>{const c=pj(o.position);return c[0]>x-6&&c[0]<x+n+6&&c[1]>y-18&&c[1]<y+7})}if(!ok){x=Math.max(6,Math.min(w-n-6,a[0]+10));y=a[1]-10}used.push([x,y,n]);if(Math.abs(y-a[1])>26)arrow(a,[x<a[0]?x+n:x,y-4],'rgba(255,255,255,.65)',1);o2.lineWidth=4;o2.lineJoin='round';o2.strokeStyle='#083435';o2.strokeText(p.name,x,y);o2.fillStyle='#fff';o2.fillText(p.name,x,y)}
+ const g=[34,h-84];E3.forEach((v,i)=>{const e=[g[0]+dot(v,r)*24,g[1]-dot(v,u)*24];arrow(g,e,AC[i],2.5);if(Math.hypot(e[0]-g[0],e[1]-g[1])>8){o2.fillStyle='#fff';o2.fillText('XYZ'[i],e[0]+4,e[1]-3)}})}
+// ---- form
+function form(){$('form').innerHTML=G.map(([t,a],i)=>{const v=a.filter(b=>!hidden(S.type,b[0]));return v.length?`<details ${i<2||t==='Connector hubs'?'open':''} data-g="${t}"><summary>${t}</summary>${v.map(b=>{const k=b[0],x=S[S.type][k];return Array.isArray(b[2])?`<div class="row"><label for="i-${k}">${b[1]}</label><select id="i-${k}" data-k="${k}">${b[2].map(o=>`<option${o===x?' selected':''}>${o}</option>`).join('')}</select></div>`:`<div class="row"><label for="i-${k}">${b[1]}</label><input type="range" id="r-${k}" data-k="${k}" aria-label="${b[1]}, slider" min="${b[2]}" max="${b[3]}" step="${b[4]}" value="${x}"><input type="number" id="i-${k}" data-k="${k}" min="${b[2]}" max="${b[3]}" step="any" inputmode="decimal" value="${x}"></div>`}).join('')}</details>`:''}).join('')}
+const el=(t,x,c)=>{const e=document.createElement(t);e.textContent=x;if(c)e.className=c;return e};
+function update(refit){M=build(S.type,S[S.type]);mesh();if(refit||!cam){cam=cam||{a:views['3D'][0],e:views['3D'][1]};fit()}
+ $('pts').replaceChildren(...M.points.map(p=>{const r=el('tr',''),f=el('td',p.name);f.append(el('small',p.role));r.append(f,...p.position.map(v=>el('td',v.toFixed(2).replace('-0.00','0.00'))));return r}));
+ $('checks').replaceChildren(...(M.checks.length?M.checks.map(c=>el('li',c,'bad')):[el('li','No clashes found in the simple checks.')]));
+ $('file').value=file();for(const t of['PLET','ILT'])$('t-'+t).setAttribute('aria-pressed',S.type===t);try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}draw()}
+$('form').addEventListener('submit',e=>e.preventDefault());
+$('form').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;const a=P.find(b=>b[0]===k);if(Array.isArray(a[2])){S[S.type][k]=e.target.value;form();return update(1)}
+ const v=parseFloat(e.target.value);const bad=!isFinite(v)||v<a[2]||v>a[3];$('i-'+k).setAttribute('aria-invalid',bad);if(bad)return say(`${a[1]} must be between ${a[2]} and ${a[3]}. The model still uses ${S[S.type][k]}.`);say('');S[S.type][k]=k==='n'?Math.round(v):v;const o=$((e.target.type==='range'?'i-':'r-')+k);if(o)o.value=v;update()});
+$('form').addEventListener('change',e=>{if(e.target.type==='number'){e.target.value=S[S.type][e.target.dataset.k];e.target.setAttribute('aria-invalid',false)}});
+const say=t=>{$('msg').textContent=t};
+for(const t of['PLET','ILT'])$('t-'+t).onclick=()=>{S.type=t;form();say('');update(1)};
+$('views').innerHTML=Object.keys(views).map(v=>`<button type="button" data-v="${v}">${v}</button>`).join('');$('views').onclick=e=>{const v=views[e.target.dataset.v];if(v){cam.a=v[0];cam.e=v[1];fit();draw()}};
+$('shows').innerHTML=Object.keys(show).map(v=>`<button type="button" data-s="${v}" aria-pressed="true">${v}</button>`).join('');$('shows').onclick=e=>{const s=e.target.dataset.s;if(s){show[s]=!show[s];e.target.setAttribute('aria-pressed',!!show[s]);draw()}};
+$('copy').onclick=()=>{const t=file();$('file').value=t;navigator.clipboard.writeText(t).then(()=>say('Copied.'),()=>{$('file').select();say('Select the text and copy it.')})};
+$('load').onclick=()=>{try{const j=JSON.parse($('file').value),t={PLET:'PLET',InlineTeeStructure:'ILT'}[j.asset_class];if(!t||!j.parameters)throw 0;const n=def(t);for(const a of P){const v=j.parameters[a[0]];if(v===undefined)continue;if(Array.isArray(a[2])?!a[2].includes(v):!(typeof v==='number'&&v>=a[2]&&v<=a[3]))return say(`Not loaded: ${a[1]} (${a[0]}) is out of range.`);n[a[0]]=v}S[t]=n;S.type=t;form();update(1);say('Loaded.')}catch{say('Not loaded: this is not a project file from this viewer.')}};
+$('reset').onclick=()=>{S[S.type]=def(S.type);form();update(1);say('Example values restored.')};
+const st=$('stage'),pt=new Map;let last=0;
+st.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;st.setPointerCapture(e.pointerId);pt.set(e.pointerId,[e.clientX,e.clientY]);last=0});
+st.addEventListener('pointermove',e=>{const p=pt.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];pt.set(e.pointerId,[e.clientX,e.clientY]);const pan=(x,y)=>{const{r,u}=axes();cam.c=cam.c.map((v,i)=>v-r[i]*x/cam.z+u[i]*y/cam.z)};
+ if(pt.size===1){if(e.buttons===2||e.shiftKey)pan(dx,dy);else{cam.a-=dx*.4;cam.e=Math.max(-5,Math.min(90,cam.e+dy*.4))}}else{const[a,b]=[...pt.values()],l=Math.hypot(a[0]-b[0],a[1]-b[1]);if(last)cam.z=Math.max(4,Math.min(600,cam.z*l/last));last=l;pan(dx/2,dy/2)}draw()});
+for(const n of['pointerup','pointercancel'])st.addEventListener(n,e=>{pt.delete(e.pointerId);last=0});
+st.addEventListener('contextmenu',e=>e.preventDefault());st.addEventListener('wheel',e=>{e.preventDefault();cam.z=Math.max(4,Math.min(600,cam.z*Math.exp(-e.deltaY*.0012)));draw()},{passive:false});
+const good=s=>s&&['PLET','ILT'].includes(s.type)&&['PLET','ILT'].every(t=>s[t]&&P.every(a=>Array.isArray(a[2])?a[2].includes(s[t][a[0]]):typeof s[t][a[0]]==='number'&&s[t][a[0]]>=a[2]&&s[t][a[0]]<=a[3]));
+const start=d=>{let s=d&&d.S;if(!s)try{s=JSON.parse(localStorage.getItem(KEY))}catch{}if(good(s))S=s;form();update(1);let w0=gc.clientWidth,h0=gc.clientHeight;const ro=new ResizeObserver(()=>{if(gc.clientWidth!==w0||gc.clientHeight!==h0){w0=gc.clientWidth;h0=gc.clientHeight;fit()}draw()});ro.observe(gc);document.fonts?.ready.then(draw)};
+const h=self.claude?.hot;h?.snapshot?.(()=>({S}));h?.ready?h.ready(start):start(h?.data);
+}
+</script></body></html>

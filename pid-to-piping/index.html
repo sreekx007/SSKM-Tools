@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>P&amp;ID to piping model</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b2324);--ink:light-dark(#10282a,#e9f2f0);--soft:light-dark(#526a6b,#9dbab8);--line:light-dark(#cfdcda,#24494a);--field:light-dark(#f1f5f3,#123435);--on:light-dark(#0c4a4b,#ffc52e);--onink:light-dark(#fff,#10282a);--bad:light-dark(#b3261e,#ff9a8a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1{font-size:26px;line-height:1.1;font-weight:600;margin:0}h2{font-size:19px;font-weight:600;margin:0 0 8px}p{margin:0}
+button,select,input{font:inherit;color:inherit}
+button,select{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer}
+:focus-visible{outline:3px solid #ff6a3d;outline-offset:2px}
+[aria-pressed=true]{background:var(--on);color:var(--onink);border-color:var(--on)}
+.pad{padding:16px max(16px,3vw)}.soft{color:var(--soft);font-size:15px}[hidden]{display:none!important}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-weight:500}
+.btn:focus-within{outline:3px solid #ff6a3d;outline-offset:2px}.btn input{position:absolute;width:1px;height:1px;opacity:0}
+.main{background:var(--on);color:var(--onink);border-color:var(--on)}
+#msg{padding:0 max(16px,3vw) 12px;min-height:24px}#msg.bad,.bad{color:var(--bad);font-weight:500}
+main{display:grid;grid-template-columns:minmax(0,1fr) 420px;align-items:start;border-top:1px solid var(--line)}
+#stage{position:sticky;top:0;height:min(78vh,760px);background:#0d4b4c;touch-action:none;overflow:hidden;cursor:grab}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#stage .bar{position:absolute;left:12px;right:12px;display:flex;flex-wrap:wrap;gap:6px;z-index:2;pointer-events:none}.top{top:12px}.bot{bottom:12px}
+#stage .bar button{pointer-events:auto;background:#083435;color:#fff;border-color:#3b7475;font-size:15px}
+#stage .bar [aria-pressed=true]{background:#ffc52e;color:#10282a;border-color:#ffc52e}
+#fail{position:absolute;inset:40% 16px auto;color:#fff;text-align:center}
+#side{border-left:1px solid var(--line)}
+section.pad+section.pad{border-top:1px solid var(--line)}
+.f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin:10px 0}.f label{font-size:15px}
+.f input{display:block;width:100%;height:44px;padding:0 10px;margin-top:2px;border:1px solid var(--line);border-radius:6px;background:var(--field)}.f input[aria-invalid=true]{border-color:var(--bad)}
+.f input:disabled{color:var(--soft)}
+h3{font-size:16px;font-weight:600;margin:16px 0 4px}
+ol{list-style:none;margin:0;padding:0}#list button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;width:100%;min-height:44px;align-items:center;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:6px 8px}
+#list small{display:block;color:var(--soft);font-size:13px}#list button[aria-pressed=true] small{color:inherit}#list .n{font-variant-numeric:tabular-nums;font-size:15px}
+.low{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border-top:1px solid var(--line)}.low section+section.pad{border-top:0}
+#checks{margin:0;padding:0;list-style:none}#checks li{padding:8px 0;border-bottom:1px solid var(--line)}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:0}dt{color:var(--soft)}dd{margin:0;font-variant-numeric:tabular-nums}
+.scroll{overflow:auto;max-height:420px;margin-top:10px;border:1px solid var(--line)}table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap;font-weight:400}th{color:var(--soft);position:sticky;top:0;background:var(--bg)}
+textarea{width:100%;height:150px;margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--field);color:inherit;font:13px/1.45 ui-monospace,monospace}
+@media(max-width:860px){main,.low{grid-template-columns:minmax(0,1fr)}#stage{height:50vh;min-height:320px;z-index:3}#side{border:0}.low section+section.pad{border-top:1px solid var(--line)}}
+</style></head><body>
+<header class="pad"><div><h1>P&amp;ID to piping model</h1><p class="soft">Open a piping model file, check it in 3D, change sizes, and copy the Excel tables.</p></div>
+<div class="acts"><label class="btn main">Open files<input type="file" id="files" multiple accept=".yaml,.yml,.json,.txt,text/plain"></label><select id="pick" aria-label="Structure"></select></div></header>
+<p id="msg" role="status" class="soft"></p>
+<main><section id="stage" aria-label="3D view. Drag to turn, pinch or scroll to zoom, tap a part to select it."><canvas id="gl"></canvas><canvas id="ov"></canvas>
+<div class="bar top" id="views"></div><div class="bar bot"><button type="button" id="labels" aria-pressed="true">Labels</button></div><p id="fail" hidden>This browser cannot show 3D graphics. The lists and tables below still work.</p></section>
+<div id="side"><section class="pad" id="part" aria-live="polite"></section>
+<section class="pad"><h2>Parts in order</h2><div class="acts"><button type="button" id="all" aria-pressed="true">All parts</button><button type="button" id="pid" aria-pressed="false">P&amp;ID only</button></div><div id="list"></div></section></div></main>
+<div class="low"><section class="pad"><h2>Checks</h2><ul id="checks"></ul></section>
+<section class="pad"><h2>Totals</h2><dl id="totals"></dl></section></div>
+<section class="pad" style="border-top:1px solid var(--line)"><h2>Excel tables</h2><div class="acts"><select id="sheet" aria-label="Table"></select><button type="button" id="copyt">Copy table</button></div><p class="soft" id="tmsg" role="status"></p><div class="scroll"><table id="table"></table></div></section>
+<section class="pad" style="border-top:1px solid var(--line)"><h2>Piping model file</h2><p class="soft">Files stay in this browser tab and are not sent anywhere. Copy or download the file to keep your changes. You can also paste a file here and load it.</p>
+<textarea id="text" aria-label="Piping model file" spellcheck="false"></textarea><div class="acts"><button type="button" id="copym">Copy</button><button type="button" id="down">Download</button><button type="button" id="load">Load pasted text</button><button type="button" id="undo">Undo all changes</button></div><p class="soft" id="fmsg" role="status"></p></section>
+<script src="../vendor/js-yaml.min.js"></script><script src="piping.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),KEY='sskm-piping-1',D=Math.PI/180,K=sskmPiping,copy=o=>JSON.parse(JSON.stringify(o));
+let all=[{now:copy(K.EXAMPLE),was:copy(K.EXAMPLE)}],at=0,M,cam,sel=null,labels=true,pidOnly=false;
+const cur=()=>all[at];
+const gc=$('gl'),oc=$('ov'),gl=gc.getContext('webgl',{antialias:true}),o2=oc.getContext('2d');
+const X=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],sub=(a,b)=>a.map((v,i)=>v-b[i]),nrm=a=>{const l=Math.hypot(...a)||1;return a.map(v=>v/l)};
+const col={pipe:[.78,.83,.84],tee:[.35,.78,.62],valve:[1,.45,.27],conn:[.68,.62,1],sens:[1,.77,.18],forge:[.5,.58,.6]};
+const kind=o=>/valve/.test(o.type)?'valve':/tee|elbow|bend/.test(o.type)?'tee':/connector|mqc|stab/.test(o.type)?'conn':o.type==='sensor'?'sens':o.type==='anchor_forge'?'forge':'pipe';
+if(gl){const sh=(t,s)=>{const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);return h};pr=gl.createProgram();
+ gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec3 p,n;uniform vec3 r,u,d,c;uniform vec3 s;varying vec3 N;void main(){vec3 q=p-c;N=n;gl_Position=vec4(dot(q,r)*s.x,dot(q,u)*s.y,-dot(q,d)*s.z,1.);}'));
+ gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision highp float;varying vec3 N;uniform vec4 k;uniform vec3 d;void main(){float l=length(N)<.5?1.:.5+.3*max(dot(normalize(N),normalize(vec3(-.4,-.6,.9))),0.)+.25*abs(dot(normalize(N),d));gl_FragColor=vec4(k.rgb*l*k.a,k.a);}'));
+ gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error('3D view: '+gl.getProgramInfoLog(pr));gl.useProgram(pr);U=Object.fromEntries('r u d c s k'.split(' ').map(n=>[n,gl.getUniformLocation(pr,n)]));buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+ [['p',0],['n',12]].forEach(([n,o])=>{const a=gl.getAttribLocation(pr,n);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,o)});gl.enable(gl.DEPTH_TEST);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}else $('fail').hidden=false;
+function tube(P,r){const f=[],N=28,R=P.map((q,i)=>{const t=nrm(sub(P[Math.min(i+1,P.length-1)],P[Math.max(i-1,0)])),a=nrm(X(t,Math.abs(t[1])<.9?[0,1,0]:[1,0,0])),b=X(t,a);return Array.from({length:N+1},(_,k)=>{const w=k/N*2*Math.PI,n=a.map((v,j)=>v*Math.cos(w)+b[j]*Math.sin(w));return[q.map((v,j)=>v+n[j]*r),n]})});
+ for(let i=0;i<R.length-1;i++)for(let k=0;k<N;k++)for(const[a,b]of[[i,k],[i+1,k],[i+1,k+1],[i,k],[i+1,k+1],[i,k+1]])f.push(...R[a][b][0],...R[a][b][1]);
+ for(const[i,s]of[[0,-1],[P.length-1,1]]){const t=nrm(sub(P[Math.min(i+1,P.length-1)],P[Math.max(i-1,0)])).map(v=>v*s);for(let k=0;k<N;k++)f.push(...P[i],...t,...R[i][k][0],...t,...R[i][k+1][0],...t)}return{f,e:[]}}
+const E3=[[1,0,0],[0,1,0],[0,0,1]];
+function mesh(){scene=M.parts.map(o=>{const f=[];if(o.path)f.push(...tube(o.path,o.s.od/2).f);else for(const c of o.cyl)f.push(...tube([c.a,c.b],c.od/2).f);return{o,c:kind(o),f:new Float32Array(f)}})}
+const bounds=()=>{const a=[1e9,1e9,1e9],b=[-1e9,-1e9,-1e9];for(const s of scene)for(let i=0;i<s.f.length;i+=6)for(let k=0;k<3;k++){a[k]=Math.min(a[k],s.f[i+k]);b[k]=Math.max(b[k],s.f[i+k])}return[a,b]};
+const axes=()=>{const a=cam.a*D,e=cam.e*D,d=[Math.cos(e)*Math.cos(a),Math.cos(e)*Math.sin(a),Math.sin(e)],r=[-Math.sin(a),Math.cos(a),0];return{d,r,u:X(d,r)}};
+const views={'3D':[-122,28],Top:[-90,90],Side:[-90,0],End:[180,0]};
+function fit(){const{r,u}=axes(),[a,b]=bounds(),w=gc.clientWidth,h=gc.clientHeight;cam.c=a.map((v,i)=>(v+b[i])/2);let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const s of scene)for(let i=0;i<s.f.length;i+=6){const q=[s.f[i]-cam.c[0],s.f[i+1]-cam.c[1],s.f[i+2]-cam.c[2]],x=dot(q,r),y=dot(q,u);x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+ cam.c=cam.c.map((v,i)=>v+r[i]*(x0+x1)/2+u[i]*(y0+y1)/2);cam.z=Math.min((w-32)/(x1-x0),(h-150)/(y1-y0))}
+let pend=0;const draw=()=>{if(!pend)pend=requestAnimationFrame(()=>{pend=0;paint()})};
+const pj=v=>{const{r,u}=axes(),t=sub(v,cam.c);return[gc.clientWidth/2+dot(t,r)*cam.z,gc.clientHeight/2-dot(t,u)*cam.z]};
+function paint(){const w=gc.clientWidth,h=gc.clientHeight,q=Math.min(devicePixelRatio||1,2);if(!w||!cam)return;for(const c of[gc,oc])if(c.width!==Math.round(w*q)||c.height!==Math.round(h*q)){c.width=Math.round(w*q);c.height=Math.round(h*q)}
+ const{d,r,u}=axes();
+ if(gl){gl.viewport(0,0,gc.width,gc.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniform3fv(U.r,r);gl.uniform3fv(U.u,u);gl.uniform3fv(U.d,d);gl.uniform3fv(U.c,cam.c);gl.uniform3f(U.s,2*cam.z/w,2*cam.z/h,.01);
+  for(const s of scene){gl.uniform4fv(U.k,[...(s.o.id===sel?[1,1,1]:col[s.c]),1]);gl.bufferData(gl.ARRAY_BUFFER,s.f,gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,s.f.length/6)}}
+ o2.setTransform(q,0,0,q,0,0);o2.clearRect(0,0,w,h);o2.font='500 13px Barlow,system-ui,sans-serif';o2.lineJoin='round';const used=[];
+ const tag=(o,must)=>{const a=pj(o.cog),n=o2.measureText(o.id).width;for(let k=0;k<14;k++){const s=12+Math.floor(k/2)*15,x=Math.max(6,Math.min(w-n-6,a[0]-n/2)),y=a[1]+(k%2?s+8:-s);if(y<74||y>h-66)continue;if(used.some(b=>x<b[0]+b[2]+5&&x+n+5>b[0]&&Math.abs(y-b[1])<15)&&!(must&&k>12))continue;used.push([x,y,n]);o2.lineWidth=4;o2.strokeStyle='#083435';o2.strokeText(o.id,x,y);o2.fillStyle=must?'#ffc52e':'#fff';o2.fillText(o.id,x,y);return}};
+ const s=M.parts.find(o=>o.id===sel);if(s)tag(s,1);if(labels)for(const o of M.parts)if(o!==s&&/connector|mqc|ball|stab/.test(o.type))tag(o);
+ const g=[34,h-88],AC=['#ff8a7f','#8fe89c','#8fd0ff'];E3.forEach((v,i)=>{const e=[g[0]+dot(v,r)*24,g[1]-dot(v,u)*24];o2.strokeStyle=AC[i];o2.lineWidth=2.5;o2.beginPath();o2.moveTo(...g);o2.lineTo(...e);o2.stroke();if(Math.hypot(e[0]-g[0],e[1]-g[1])>8){o2.fillStyle='#fff';o2.fillText('XYZ'[i],e[0]+4,e[1]-3)}})}
+function hit(x,y){const{d}=axes();let best=null,bz=-1e9;for(const o of M.parts)for(const c of o.cyl){const a=pj(c.a),b=pj(c.b),v=[b[0]-a[0],b[1]-a[1]],l=v[0]*v[0]+v[1]*v[1],t=l?Math.max(0,Math.min(1,((x-a[0])*v[0]+(y-a[1])*v[1])/l)):0,m=Math.hypot(x-a[0]-t*v[0],y-a[1]-t*v[1]);if(m<=Math.max(c.od/2*cam.z,7)){const p=c.a.map((q,i)=>q+(c.b[i]-q)*t),z=dot(p,d)+c.od/2-(m>c.od/2*cam.z?.3:0);if(z>bz){bz=z;best=o.id}}}return best}
+// ---- lists and forms
+const el=(t,x,c)=>{const e=document.createElement(t);if(x!==undefined)e.textContent=x;if(c)e.className=c;return e};
+const num=(v,n)=>v.toFixed(n).replace(/^-(0(\.0+)?)$/,'$1'),kg=v=>v===null?'not known':v>=1000?num(v/1000,2)+' t':num(v,v<10?1:0)+' kg';
+const say=(t,bad,i='msg')=>{$(i).textContent=t;$(i).classList.toggle('bad',!!bad)};
+const src=(id,m=cur().now)=>{for(const l of m.lines)for(const q of l.parts){if(q.id===id)return q;if(q.instrument&&q.instrument.id===id)return q.instrument}};
+function part(){const b=$('part');b.replaceChildren();const o=M.parts.find(p=>p.id===sel);if(!o){b.append(el('h2','No part selected'),el('p','Tap a part in the 3D view or in the list to see and change its size.','soft'));return}
+ b.append(el('h2',o.id),el('p',[o.size,o.name.toLowerCase()].join(' ')+' in '+o.line+(o.added?'. Added for the routing, not on the P&ID.':'.'),'soft'));
+ const info=[];if(o.source.actuator)info.push('Actuator: '+o.source.actuator+', not modelled.');if(o.outlet)info.push(`Outlet: ${o.outlet.size}, ${num(o.outlet.length,3)} m from the run centreline.`);if(info.length)b.append(el('p',info.join(' '),'soft'));
+ const f=el('div',undefined,'f');b.append(f);
+ for(const[k,t,v]of[['length','Length (m)',o.s.length],['od','Outside diameter (m)',o.s.od],['wt','Wall thickness (m)',o.s.wt],['weight','Weight (kg)',o.weight]]){const l=el('label',t),i=el('input');i.type='number';i.step='any';i.min='0';i.inputMode='decimal';i.dataset.k=k;i.value=v===null?'':Math.round(v*1e4)/1e4;if(v===null)i.placeholder='Not known';if((o.on&&k!=='weight')||(o.source.fit&&k==='length'))i.disabled=true;l.append(i);f.append(l)}
+ b.append(el('p',`Weight: ${o.weight_from}.`+(o.source.fit?' The length is set so that the line reaches its end.':''),'soft'));
+ const was=src(sel,cur().was);if(JSON.stringify(was)!==JSON.stringify(src(sel))){const r=el('button','Undo changes to this part');r.type='button';r.style.marginTop='8px';r.onclick=()=>{const q=src(sel);for(const k of['length','od','wt','weight']){if(was[k]===undefined)delete q[k];else q[k]=was[k]}update()};b.append(r)}}
+$('part').addEventListener('change',e=>{const k=e.target.dataset.k;if(!k)return;const v=e.target.value.trim(),q=src(sel),old=q[k];if(v==='')delete q[k];else{const n=Number(v);if(!isFinite(n)||n<0||(k!=='weight'&&n<=0)||(k!=='weight'&&n>50)){e.target.setAttribute('aria-invalid',true);return say('Enter a positive number'+(k==='weight'?'.':', up to 50 m.'),1)}q[k]=n}
+ if(q.od!==undefined&&q.wt!==undefined&&q.wt>=q.od/2){if(old===undefined)delete q[k];else q[k]=old;e.target.setAttribute('aria-invalid',true);return say('The wall must be thinner than half the diameter.',1)}say('');update()});
+function list(){const b=$('list');b.replaceChildren();for(const l of cur().now.lines){b.append(el('h3',`${l.id}, ${l.size}`+(l.from?` from ${l.from.split('/')[0]}`:'')+(l.to?` to ${l.to.split('/')[0]}`:'')));const o1=el('ol');for(const o of M.parts.filter(p=>p.line===l.id&&!(pidOnly&&p.added))){const li=el('li'),bt=el('button'),n=el('span',o.id);bt.type='button';bt.dataset.id=o.id;bt.setAttribute('aria-pressed',o.id===sel);n.append(el('small',o.name+(o.added?', added':'')));bt.append(n,el('span',num(o.s.length,3)+' m','n'));li.append(bt);o1.append(li)}b.append(o1)}}
+$('list').onclick=e=>{const b=e.target.closest('[data-id]');if(!b)return;choose(b.dataset.id);if(innerWidth<=860){const y=$('part').getBoundingClientRect().top+scrollY-$('stage').clientHeight;scrollTo(0,y)}};
+function choose(id){sel=id;for(const b of $('list').querySelectorAll('[data-id]'))b.setAttribute('aria-pressed',b.dataset.id===id);part();draw()}
+function table(){const t=K.tables(cur().now,M),s=$('sheet'),keep=s.value;s.replaceChildren(...Object.keys(t).map(k=>new Option(k,k)));if(t[keep])s.value=keep;const r=t[s.value],h=el('tr');h.append(...r[0].map(v=>el('th',v.trim())));$('table').replaceChildren(h,...r.slice(1).map(a=>{const x=el('tr');x.append(...a.map(v=>el('td',String(v))));return x}));return r}
+const file=()=>'# Open this file in the P&ID to piping tool.\n'+jsyaml.dump(cur().now,{lineWidth:1000,flowLevel:4,noRefs:true});
+function update(refit){try{M=K.layout(cur().now)}catch(e){say(e.message,1);return false}
+ mesh();if(!M.parts.some(o=>o.id===sel))sel=null;if(refit||!cam){cam=cam||{a:views['3D'][0],e:views['3D'][1]};fit()}part();list();table();
+ const loops=cur().now.lines.filter(l=>l.to).map(l=>l.id),c=M.problems.map(t=>[t,1]),clash=M.gaps.filter(g=>g.gap<=0),g=M.gaps.find(g=>g.gap>0);clash.forEach(x=>c.push([`Clash: ${x.a} and ${x.b}.`,1]));if(!M.problems.length&&!clash.length)c.push(['No clashes, and every line meets its end.']);if(g)c.push([`Smallest gap: ${num(g.gap,2)} m, between ${g.a} and ${g.b}.`]);
+ if(M.missing.length)c.push([`No weight yet for ${M.missing.join(', ')}. The totals leave ${M.missing.length>1?'them':'it'} out.`]);if(M.actuators.length)c.push([`Electrical actuators are not modelled (${M.actuators.length}).`]);if(cur().now.left_out)c.push([`Left out of the model: ${cur().now.left_out.join(', ')}.`]);if(loops.length)c.push([`The Excel tables have no column for the far end of ${loops.join(', ')}.`]);
+ $('checks').replaceChildren(...c.map(([t,b])=>el('li',t,b?'bad':'')));
+ $('totals').replaceChildren(...[['Parts',M.parts.length],['Weight',num(M.total/1000,2)+' t'],['Centre of gravity X',num(M.cog[0],3)+' m'],['Centre of gravity Y',num(M.cog[1],3)+' m'],['Centre of gravity Z',num(M.cog[2],3)+' m'],['Axes','X runs along the header, Y to port, Z up. X is zero at the start of the header. Z is zero on its centreline.']].flatMap(([a,b])=>[el('dt',a),el('dd',b)]));
+ $('text').value=file();try{sessionStorage.setItem(KEY,JSON.stringify({all,at}))}catch{}draw();return true}
+function menu(){$('pick').replaceChildren(...all.map((m,i)=>new Option(m.now.name,i)));$('pick').value=at}
+$('pick').onchange=e=>{at=+e.target.value;sel=null;say('');update(1)};
+function read(texts){const got=[],bad=[];for(const[n,t]of texts)try{jsyaml.loadAll(t,null,{schema:jsyaml.JSON_SCHEMA}).filter(Boolean).forEach(d=>{K.layout(d);got.push({now:d,was:copy(d)})})}catch(e){bad.push(`${n}: ${String(e.message).split('\n')[0]}`)}
+ if(got.length){all=[...all.filter(m=>m.now.note!=='Made-up example'&&!got.some(g=>g.now.name===m.now.name)),...got];at=all.indexOf(got[0]);sel=null;menu();update(1)}return[got.length,bad]}
+$('files').onchange=async e=>{const t=await Promise.all([...e.target.files].map(async f=>[f.name,await f.text()]));e.target.value='';const[n,b]=read(t);say([n?`Opened ${n} structure${n>1?'s':''}.`:'',b.length?'Not opened. '+b.join(' '):''].join(' ').trim(),b.length)};
+$('load').onclick=()=>{const[n,b]=read([['Pasted text',$('text').value]]);say(b.length?'Not loaded. '+b.join(' '):n?'Loaded.':'There is nothing to load.',b.length||!n,'fmsg')};
+const clip=(t,i,ok)=>navigator.clipboard?navigator.clipboard.writeText(t).then(()=>say(ok,0,i),()=>say('The browser did not allow copying. Select the text and copy it.',1,i)):say('This browser cannot copy. Select the text and copy it.',1,i);
+$('copyt').onclick=()=>clip(table().map(r=>r.join('\t')).join('\n'),'tmsg','Copied with headings. Paste it into cell A1 of an empty Excel sheet.');$('sheet').onchange=()=>{table();say('',0,'tmsg')};
+$('copym').onclick=()=>clip(file(),'fmsg','Copied.');
+$('down').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([file()],{type:'text/yaml'}));a.download=cur().now.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.yaml';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+$('undo').onclick=()=>{cur().now=copy(cur().was);update(1);say('The structure is back to how it was opened.',0,'fmsg')};
+for(const[a,b,v]of[['all','pid',false],['pid','all',true]])$(a).onclick=()=>{pidOnly=v;$(a).setAttribute('aria-pressed',true);$(b).setAttribute('aria-pressed',false);list()};
+$('views').innerHTML=Object.keys(views).map(v=>`<button type="button" data-v="${v}">${v}</button>`).join('');$('views').onclick=e=>{const v=views[e.target.dataset.v];if(v){cam.a=v[0];cam.e=v[1];fit();draw()}};
+$('labels').onclick=e=>{labels=!labels;e.target.setAttribute('aria-pressed',labels);draw()};
+const st=$('stage'),pt=new Map;let last=0,moved=0,tap=0;
+st.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;st.setPointerCapture(e.pointerId);if(!pt.size){moved=0;tap=1}else tap=0;pt.set(e.pointerId,[e.clientX,e.clientY]);last=0});
+st.addEventListener('pointermove',e=>{const p=pt.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];moved+=Math.abs(dx)+Math.abs(dy);if(moved<6&&pt.size===1)return;pt.set(e.pointerId,[e.clientX,e.clientY]);const pan=(x,y)=>{const{r,u}=axes();cam.c=cam.c.map((v,i)=>v-r[i]*x/cam.z+u[i]*y/cam.z)};
+ if(pt.size===1){if(e.buttons===2||e.shiftKey)pan(dx,dy);else{cam.a-=dx*.4;cam.e=Math.max(-30,Math.min(90,cam.e+dy*.4))}}else{const[a,b]=[...pt.values()],l=Math.hypot(a[0]-b[0],a[1]-b[1]);if(last)cam.z=Math.max(4,Math.min(2000,cam.z*l/last));last=l;pan(dx/2,dy/2)}draw()});
+st.addEventListener('pointerup',e=>{if(pt.has(e.pointerId)&&tap&&moved<6){const b=st.getBoundingClientRect(),id=hit(e.clientX-b.left,e.clientY-b.top);choose(id)}});
+for(const n of['pointerup','pointercancel'])st.addEventListener(n,e=>{pt.delete(e.pointerId);last=0});
+st.addEventListener('contextmenu',e=>e.preventDefault());st.addEventListener('wheel',e=>{e.preventDefault();cam.z=Math.max(4,Math.min(2000,cam.z*Math.exp(-e.deltaY*.0012)));draw()},{passive:false});
+try{const s=JSON.parse(sessionStorage.getItem(KEY));if(s&&s.all.length&&s.all[s.at]){s.all.forEach(m=>K.layout(m.now));all=s.all;at=s.at}}catch{}
+menu();update(1);let w0=gc.clientWidth,h0=gc.clientHeight;new ResizeObserver(()=>{if(gc.clientWidth!==w0||gc.clientHeight!==h0){w0=gc.clientWidth;h0=gc.clientHeight;fit()}draw()}).observe(gc);document.fonts?.ready.then(draw);
+}
+</script></body></html>
